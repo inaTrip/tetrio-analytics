@@ -53,6 +53,17 @@ flowchart LR
 
 Data, logs and secrets are not committed (see `.gitignore`); the pipeline recreates the data.
 
+## Planned cloud deployment (Azure for Students)
+
+The local pipeline above remains the working baseline and DuckDB remains available for development, tests and fallback. The planned cloud option uses:
+
+- **Azure Blob Storage** for persistent raw JSON/CSV and curated Parquet (Python SDK).
+- **Azure SQL Database** (General Purpose serverless, free tier if available for the student subscription) for the same four star-schema tables and analytical queries.
+- **GitHub Actions** for daily scheduling after the pipeline can restore its raw history from cloud storage.
+- A dashboard based on the warehouse or its exported aggregates, without requiring a paid sharing licence.
+
+We aim for zero out-of-pocket cost using the [Azure for Students offer](https://azure.microsoft.com/en-us/free/students), subject to account eligibility and service limits. Cloud access and deployment are not yet verified (issues [#12](https://github.com/inaTrip/tetrio-analytics/issues/12) and [#13](https://github.com/inaTrip/tetrio-analytics/issues/13)). See [architecture](docs/architecture.md) and [orchestration](docs/orchestration.md) for the design.
+
 ## Setup
 
 Requires **Python 3.12**.

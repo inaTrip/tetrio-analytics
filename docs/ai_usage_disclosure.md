@@ -11,7 +11,7 @@ This document covers how AI was used **to build the project**. It is separate fr
 | Member | Tool and model | Access |
 |---|---|---|
 | Hermes Benito Andrés | Claude (Anthropic), model Claude Opus 5.5 | Claude desktop application |
-| Eduardo Lázaro Esperón | ||
+| Eduardo Lázaro Esperón | ChatGPT (OpenAI), GPT-6.2 | ChatGPT |
 | Mariano Latre López | ||
 
 ## Record
@@ -31,6 +31,8 @@ This document covers how AI was used **to build the project**. It is separate fr
 | 24/11/2026 | Hermes | **Architecture document:** `docs/architecture.md` (lifecycle mapping, architecture diagram, cluster design, warehouse choice, environmental impact) | "guide me through the steps" | None || 24/11/2026 | Hermes | **Monitoring document:** `docs/monitoring.md` (logging and alerting design) | "Could you tell me what to do step by step what do I have to do?" | None |
 | 25/11/2026 | Hermes | **Checkpoint 2 status update (final version):** sections 2, 3 and 8, results update, AI disclosure section | "Ok, this is what I have right now. Can I hand it in?" | Team edited the Work Organisation and AI disclosure sections |
 | 16/12/2026 | Hermes | **Alerting and demo mode:** `src/monitoring/alerts.py`, `src/monitoring/heartbeat.py`, `tests/test_alerts.py`; changes to `src/pipeline.py`, `src/settings.py`, `src/ingestion/tetrio_api.py`, `docs/monitoring.md`, `orchestration/crontab.txt` | Can you help me implement alerting? | None |
+| 16/12/2026 | Eduardo | **Cloud provider decision and documentation:** Azure for Students plan; revisions to README, architecture, orchestration, warehouse docstring and cloud-related GitHub issues | "about the google cloud thing: i don’t know if it’s the best choice cost-wise and everything, it was chosen by my mates’ AI. i give you the pdf of the project so you know. we would prefer if it was free"; "what would doing it with Azure for Students change?"; "can you change whatever is needed in the GitHub to reflect that we’re going to use Azure for Students" | Provider direction chosen by Eduardo; documentation pending team review; no cloud code or deployment verified yet |
+
 ## Responsibility
 
-All AI output was reviewed and run by the team. The team is responsible for the final content and can explain and defend every part of it.
+The team is responsible for reviewing and testing AI output and for the final content; each member must be able to explain and defend every part. The 16 Dec Azure planning changes are pending team review and live verification.
