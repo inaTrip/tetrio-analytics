@@ -76,8 +76,12 @@ def _next_cursor(entry: dict) -> str | None:
     return f'{p["pri"]}:{p["sec"]}:{p["ter"]}'
 
 
-def fetch_leaderboard() -> list[dict]:
-    """Fetch the complete leaderboard and return the minimised player records."""
+def fetch_leaderboard(max_pages: int | None = None) -> list[dict]:
+    """Fetch the leaderboard and return the minimised player records.
+
+    max_pages=None fetches the complete leaderboard (daily run). A number
+    stops after that many pages (live demo only).
+    """
     session = requests.Session()
     session.headers.update({
         "User-Agent": settings.TETRIO_USER_AGENT,
@@ -88,7 +92,8 @@ def fetch_leaderboard() -> list[dict]:
     after = None
     started = time.monotonic()
 
-    for page in range(1, settings.MAX_PAGES + 1):
+    page_cap = max_pages or settings.MAX_PAGES
+    for page in range(1, page_cap + 1):
         entries = _get_page(session, after)
         players.extend({k: e.get(k) for k in KEEP_FIELDS} for e in entries)
 
@@ -103,8 +108,9 @@ def fetch_leaderboard() -> list[dict]:
             break
         time.sleep(settings.REQUEST_DELAY_S)      # respect the rate limit
     else:
-        log.warning("Stopped at MAX_PAGES=%d: leaderboard may be incomplete",
-                    settings.MAX_PAGES)
+        if max_pages is None:     # a demo stops early on purpose: no warning
+            log.warning("Stopped at MAX_PAGES=%d: leaderboard may be incomplete",
+                        settings.MAX_PAGES)
 
     log.info("Fetched %d players in %d pages (%.0f s)",
              len(players), page, time.monotonic() - started)
@@ -138,6 +144,30 @@ def run():
     if not players:
         raise RuntimeError("Leaderboard fetch returned 0 players")
     return save_raw(players)
+
+
+def run_demo(pages: int = 3):
+    """Live demo: fetch a few pages and save them OUTSIDE the raw layer.
+
+    Saving a partial fetch as today's raw snapshot would replace the complete
+    daily file with incomplete data, so demo data goes to data/demo/ instead.
+    """
+    players = fetch_leaderboard(max_pages=pages)
+    settings.DEMO_DIR.mkdir(parents=True, exist_ok=True)
+    path = settings.DEMO_DIR / "leaderboard_demo.json"
+    path.write_text(json.dumps({
+        "fetched_at": datetime.now(timezone.utc).isoformat(),
+        "n_players": len(players),
+        "players": players,
+    }), encoding="utf-8")
+    top = players[0] if players else {}
+    log.info("Demo fetch: %d players saved to %s (raw layer untouched)",
+             len(players), path.relative_to(settings.ROOT))
+    if top:
+        log.info("Current #1: %s (TR %.0f, rank %s)", top.get("username"),
+                 (top.get("league") or {}).get("tr") or 0,
+                 (top.get("league") or {}).get("rank"))
+    return path
 
 
 if __name__ == "__main__":
