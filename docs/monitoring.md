@@ -1,6 +1,6 @@
-# Monitoring: Logging and Alerting Design
+# Monitoring: Logging and Alerting
 
-How the pipeline records what happens on every run (logging, **implemented**) and how the team will be notified when something goes wrong (alerting, **designed**; implementation planned before the oral presentation).
+How the pipeline records what happens on every run (logging, **implemented**) and how the team is notified when something goes wrong (alerting, **implemented**: Discord alerts from the pipeline plus a separate heartbeat job).
 
 ## 1. Logging (implemented)
 
@@ -52,7 +52,7 @@ Logs are kept for **30 days** (see `docs/architecture.md`). Log rotation is not 
 - 22/11, first run: the quality checks removed **2 duplicate players** (players who moved between pages while the leaderboard was being read).
 - 22/11 and 23/11, scheduled runs: 36,059 and 35,994 players, ~450 s each, integrity check OK.
 
-## 2. Alerting (design)
+## 2. Alerting (implemented)
 
 Logging records what happened; **alerting tells someone** when action is needed, without anyone reading the logs.
 
@@ -65,10 +65,10 @@ Thresholds are based on the runs observed so far: the daily player count changed
 | A1 | Pipeline failed | Exception caught in `src/pipeline.py` (exit code 1) | **Critical** | Any failure |
 | A2 | 0 players ingested | Ingestion raises an error when the fetch returns no players | **Critical** | 0 rows |
 | A3 | Player count changed abnormally vs. the previous day | Compare today's and yesterday's snapshot counts after the load | **Critical** if > 20%, **warning** if > 5% | 5% / 20% |
-| A4 | Too many rows rejected by quality checks | Rows rejected / rows in, from the quality step | Warning | > 1% |
+| A4 | Too many rows rejected by quality checks | Rows in today's raw file vs. valid rows in the curated layer | Warning | > 1% |
 | A5 | Run much slower than usual | Total duration | Warning | > 900 s (2× normal) |
-| A6 | Many API retries | Number of retry warnings in one run | Warning | > 10 |
-| A7 | **No snapshot for more than 26 hours** | External check of the newest raw file's date (see 2.2) | **Critical** | 26 h |
+| A6 | Many API retries | Number of WARNING log lines in one run (mostly retries) | Warning | > 10 |
+| A7 | **No snapshot for more than 26 hours** | Separate heartbeat job checks the newest raw file's fetch time (see 2.2) | **Critical** | 26 h |
 | A8 | Integrity check failed (staged rows ≠ fact rows) | Load step raises an error → covered by A1 | Critical | Any |
 
 ### 2.2 The "silent failure" problem (A7)
@@ -78,7 +78,7 @@ If the scheduler does not run at all (computer off, cron removed, GitHub Actions
 - A second, independent scheduled job that only checks the date of the newest snapshot.
 - An external monitoring service that expects a "ping" from every successful run and alerts when the ping does not arrive.
 
-With GitHub Actions (planned), a separate small scheduled workflow can do this check.
+**Implemented:** `src/monitoring/heartbeat.py`, scheduled as a second cron job at 23:37 (2.5 hours after the daily run). **Limitation:** it runs on the same machine as the pipeline, so it does not catch that machine being switched off; it does catch a broken cron entry, a pipeline that crashed before logging, or a missing Python environment. Moving both jobs to GitHub Actions (planned) removes this limitation.
 
 ### 2.3 Severity and response
 
@@ -106,12 +106,23 @@ Too many alerts make people ignore them. Rules:
 - **Retries are not alerts:** temporary API errors are handled automatically and only alert (A6) if they become frequent.
 - **Thresholds reviewed** after the first weeks of data, using the real day-to-day variation.
 
-### 2.6 Implementation plan
+### 2.6 Implementation
 
-1. Create `src/monitoring/alerts.py` with a function that sends one message to the webhook (`requests.post`), and does nothing if `ALERT_WEBHOOK_URL` is not set (so local runs never fail because of alerting).
-2. Call it from the `except` block in `src/pipeline.py` (A1, A2, A8).
-3. After a successful run, compute the run's figures (count vs. yesterday, rejection rate, duration, retries) and send one message if any condition is met (A3–A6). The comparison logic already exists in `notebooks/check_daily.py`.
-4. Add the heartbeat check (A7) as a separate scheduled job.
-5. Test by forcing a failure (e.g. a wrong API URL) and checking that the alert arrives.
+| Part | File | What it does |
+|---|---|---|
+| Alert rules | `src/monitoring/alerts.py` → `evaluate_run()` | Pure function: turns the figures of one run into a list of (severity, message). Thresholds in `src/settings.py` |
+| Run figures | `src/monitoring/alerts.py` → `collect_metrics()` | Reads today's and the previous snapshot sizes (curated layer) and today's raw row count |
+| Delivery | `src/monitoring/alerts.py` → `send_alert()` | One HTTP POST to the Discord webhook (`ALERT_WEBHOOK_URL` in `.env`). Never raises: if the URL is missing or Discord is unreachable, it logs the problem and the pipeline continues. The URL is never written to the logs |
+| Failure alert (A1, A2, A8) | `src/pipeline.py`, `except` block | Critical alert with the error type and message |
+| Post-run checks (A3–A6) | `src/pipeline.py`, after a successful run | One message listing every triggered condition; nothing on a normal run |
+| Heartbeat (A7) | `src/monitoring/heartbeat.py` | Separate scheduled job (`orchestration/crontab.txt`) |
+| Tests | `tests/test_alerts.py` | Rules, delivery (fake webhook), failure path, heartbeat, demo mode. No test sends a real message |
 
-Tracked in the issue *Implement alerting* (milestone: Oral presentation).
+**How to test it by hand:**
+
+```bash
+python -m src.pipeline --simulate-failure   # fails on purpose -> critical alert in Discord
+python -m src.monitoring.heartbeat          # "Heartbeat OK" or a critical alert
+```
+
+**Not implemented yet:** log rotation (Section 1.4).

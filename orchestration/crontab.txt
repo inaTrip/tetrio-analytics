@@ -11,4 +11,9 @@
 #
 # Limitation: only runs if the Mac is on and awake at 21:07.
 # Planned production replacement: GitHub Actions scheduled workflow.
+#
+# Second job: heartbeat (alert A7, see docs/monitoring.md). Runs at 23:37,
+# 2.5 h after the daily run, and sends a critical Discord alert if the newest
+# snapshot is older than 26 h (i.e. the daily run did not happen).
 7 21 * * * cd /Users/hermes/p1-deps-prototype/tetrio-analytics && PATH=/Users/hermes/p1-deps-prototype/tetrio-analytics/.venv/bin:/usr/bin:/bin ./.venv/bin/python -m src.pipeline >> logs/cron.log 2>&1
+37 23 * * * cd /Users/hermes/p1-deps-prototype/tetrio-analytics && PATH=/Users/hermes/p1-deps-prototype/tetrio-analytics/.venv/bin:/usr/bin:/bin ./.venv/bin/python -m src.monitoring.heartbeat >> logs/cron.log 2>&1
