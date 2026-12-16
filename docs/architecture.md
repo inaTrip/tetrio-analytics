@@ -25,13 +25,13 @@ Raw data is **stored first, unchanged**, then transformed, and only the transfor
 |---|---|---|
 | Raw daily JSON (~11.6 MB/day) | Kept for the whole project; after 90 days, compressed (gzip) and moved to cold storage once the cloud migration is done | Only copy of each day; needed to rebuild the curated layer |
 | 2023 Kaggle CSV | Kept (static, 6.3 MB) | Baseline of the progression analysis |
-| Curated Parquet and DuckDB warehouse | Not archived: rebuilt from raw on every run | Derived data; full refresh makes it reproducible |
+| Curated Parquet and warehouse (DuckDB / planned Azure SQL) | Not archived by the pipeline: rebuilt from raw on every run | Derived data; full refresh makes it reproducible |
 | Logs | 30 days | Enough to investigate incidents |
 
 **Deletion on request (GDPR).** Usernames, countries and activity over time are personal data. To delete one player:
 
 1. Remove the player's records from every raw JSON file (and from the 2023 CSV).
-2. Run the pipeline: because the curated layer and the warehouse are rebuilt from raw on every run, the player disappears from all downstream tables automatically.
+2. Run the pipeline: the full refresh removes the player from the active curated tables and warehouse. In the planned Azure deployment, update the corresponding private blobs and cloud tables as well; account for blob versions, soft-delete retention and database backups in the deletion policy.
 
 Status: the retention policy and the deletion process are **defined but not automated yet**; log rotation and raw compression are planned with the cloud migration.
 
@@ -62,10 +62,30 @@ flowchart LR
 |---|---|---|
 | Language | Python 3.12 | Course requirement; pandas, requests and DuckDB clients available |
 | Raw storage | JSON files | Keeps the exact API response; simple to reprocess |
-| Curated storage | Parquet | Columnar, compressed, typed; read directly by DuckDB and BigQuery |
-| Warehouse | DuckDB | See Section 4 |
+| Curated storage | Parquet | Columnar, compressed, typed; read directly by DuckDB and portable to Azure Blob Storage / Synapse |
+| Warehouse | DuckDB (current); Azure SQL Database (planned) | See Section 4 |
 | Scheduling | cron (interim) → GitHub Actions | See `docs/orchestration.md` |
 | Monitoring | Python logging to file | See `docs/monitoring.md` |
+
+### 2.1 Planned hybrid deployment (Azure for Students)
+
+The cloud path is planned, not deployed or tested yet. The local ETL still runs on one node and retains DuckDB for development and fallback. Raw data and derived files are persisted in private Azure Blob Storage containers; a scheduled run restores the required raw history before rebuilding the curated layer and uploading results. The same star schema is loaded into Azure SQL Database using a Python database driver. The cloud branch must pass the same staging-to-fact row-count check as the local loader.
+
+```mermaid
+flowchart LR
+    S([GitHub Actions daily]) -.triggers.-> P[Python ETL + quality checks]
+    T[TETR.IO API] --> P
+    K[Kaggle 2023] --> P
+    B[(Azure Blob Storage<br/>raw history)] --> P
+    P --> B
+    P --> C[(Azure Blob Storage<br/>curated Parquet)]
+    P --> D[(DuckDB<br/>local development)]
+    C --> L[Python warehouse load]
+    L --> W[(Azure SQL Database<br/>four star-schema tables)]
+    W --> Q[SQL queries / dashboard]
+```
+
+The student subscription is intended to provide a cost-controlled proof of concept rather than an always-on production deployment. Use the standard Azure for Students offer, retain its spending limit, avoid upgrading to pay-as-you-go, and confirm the free Azure SQL Database option with automatic pausing at its monthly limit. Use a single supported EU region for storage and SQL where available, private containers, and minimum database and storage access. Choose the specific region after checking subscription availability, data residency and environmental evidence. No secrets, connection strings or access tokens belong in Git.
 
 ### Current volumes (measured)
 
@@ -91,27 +111,37 @@ flowchart LR
 |---|---|---|
 | Months of daily snapshots | Full refresh reprocesses all history every day | Incremental loads (process only the new day) |
 | ×10 rows | Sequential ingestion would take over an hour | Parallel requests, if the API allows them |
-| ×1,000 and beyond | Data no longer fits in one machine's memory; DuckDB file grows to hundreds of GB | Serverless cloud warehouse (BigQuery) that scales automatically, or distributed processing (Spark) |
+| ×1,000 and beyond | Data no longer fits in one machine's memory; DuckDB file grows to hundreds of GB | Partitioned Azure Data Lake Storage / Blob Storage with Azure Synapse serverless SQL for analytical scans, or distributed processing (Spark); incremental loads become essential |
 
-The preferred path is **scaling up, then serverless**, rather than running our own cluster: a managed warehouse distributes the work internally without the team operating nodes.
+The preferred path is **scaling up, then managed distributed analytics**, rather than running our own cluster. Azure SQL Database is sufficient for the project-scale star schema; at much larger analytical volumes, partitioned Parquet with Azure Synapse serverless SQL (or Spark for heavy transformation) is a proposed evolution, not something deployed today.
 
 ## 4. Warehouse choice
 
-| Criterion | DuckDB (now) | BigQuery (planned) | PostgreSQL |
+| Criterion | DuckDB (now) | Azure SQL Database (planned) | Azure Synapse serverless SQL (larger-scale option) |
 |---|---|---|---|
-| Cost | Free | Free tier, then pay per data stored and scanned | Free software, but needs a running server |
-| Setup / operation | `pip install`, one file | GCP project, IAM, credentials | Server or container to maintain |
-| Analytical performance | Columnar, fast on one machine | Columnar, distributed, scales automatically | Row-based: better for transactions than analytics |
-| Sharing / dashboard | Local file, one user | Native connection to Looker Studio | Possible, needs network access |
-| Lock-in | None | Google Cloud | None |
-| Environmental footprint | No idle server | Shared infrastructure, no idle cost for us | Always-on server |
+| Cost | Free | Eligible free tier plus student credits; pause at free limit | Pay for data processed; storage billed separately |
+| Setup / operation | `pip install`, one file | Managed database, Entra ID, Python database driver | Synapse workspace, storage, permissions and external tables |
+| Analytical performance | Columnar, fast on one machine | Relational engine; adequate for our current fact/dimension tables | Distributed analytical scans over partitioned Parquet |
+| Sharing / dashboard | Local file, one user | SQL queries and exported aggregates; dashboard choice independent | SQL endpoint over the data lake |
+| Lock-in | Low | Azure / T-SQL | Azure / T-SQL external tables |
+| Environmental footprint | No idle server | Serverless compute with auto-pause | Query-time compute; no dedicated pool needed |
 
-**Decision:** DuckDB for development now; BigQuery for the cloud version (cloud services via the Python SDK, Looker Studio dashboard). The SQL is kept in separate files (`warehouse/*.sql`) to make the port easier. Pricing and free-tier limits change: check Google's current documentation before relying on them.
+**Decision (16 Dec 2026):** replace the earlier Google Cloud proposal with Azure for Students. The existing DuckDB implementation stays unchanged. Azure Blob Storage is the persistent raw/curated layer and Azure SQL Database is the cloud copy of the modeled warehouse, using its General Purpose serverless free offer if the subscription is eligible. Keep the four table names, grain and SCD type 2 behavior identical; place T-SQL adaptations in separate files so local SQL and tests still work. Unlike a distributed analytical warehouse, Azure SQL is a relational database and is selected for the current small workload, not for the largest theoretical scale.
+
+The dashboard can use a free Python/web solution or exported aggregates; Power BI Desktop or another tool is optional, but do not assume that online report sharing is free. For the scalability and cloud cost analysis, use Azure services and prices at each scale, explaining when a partitioned data lake and Synapse/Spark would replace the small Azure SQL database. Do not extrapolate the student credit as a permanent production subsidy.
+
+**Cost and eligibility sources (checked 16 Dec 2026):**
+
+- [Azure for Students](https://azure.microsoft.com/en-us/free/students): eligible students get USD 100 in credit for 12 months without a credit card; access and renewal are subject to eligibility.
+- [Azure SQL Database free tier](https://learn.microsoft.com/en-us/azure/azure-sql/database/free-tier): up to 100,000 vCore-seconds and 32 GB of database storage per month per eligible database; choose the option to pause when the free limit is reached. The smaller Students Starter offer does not support this database free tier.
+- [Azure Pricing Calculator](https://azure.microsoft.com/en-us/pricing/calculator/): use actual service prices, region, assumptions and dates for the production estimates in `docs/cloud_cost.md`.
+
+Azure subscription activation, regional availability and the live cloud run are still pending. The checkpoint reports document the earlier design as it stood when submitted.
 
 ## 5. Environmental impact
 
 - **Batch once a day:** the lowest frequency that still captures every daily snapshot. More frequent runs would multiply API calls and energy use without adding information.
-- **No always-on infrastructure:** the pipeline uses compute only while it runs (~7 minutes, mostly waiting); the planned cloud setup (GitHub Actions + serverless warehouse) keeps this property.
+- **No always-on infrastructure:** the pipeline uses compute only while it runs (~7 minutes, mostly waiting); the planned GitHub Actions + serverless Azure SQL setup aims to minimise idle compute (the database may stay active until its configured auto-pause delay).
 - **Storage growth is the main long-term cost:** ~4.2 GB of raw JSON per year. Compressing raw files and moving old ones to cold storage reduces both cost and footprint.
 - **Data minimisation also reduces footprint:** fields that are not needed are never stored.
-- **Cloud region:** when migrating, a region with a high share of carbon-free energy will be preferred (check the provider's published figures per region).
+- **Cloud region:** prefer an eligible EU Azure region for both data residency and lower transfer between services; justify the final selection using available environmental evidence, regional service availability and pricing.
