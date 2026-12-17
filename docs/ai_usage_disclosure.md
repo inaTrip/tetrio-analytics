@@ -31,6 +31,7 @@ This document covers how AI was used **to build the project**. It is separate fr
 | 24/11/2026 | Hermes | **Architecture document:** `docs/architecture.md` (lifecycle mapping, architecture diagram, cluster design, warehouse choice, environmental impact) | "guide me through the steps" | None || 24/11/2026 | Hermes | **Monitoring document:** `docs/monitoring.md` (logging and alerting design) | "Could you tell me what to do step by step what do I have to do?" | None |
 | 25/11/2026 | Hermes | **Checkpoint 2 status update (final version):** sections 2, 3 and 8, results update, AI disclosure section | "Ok, this is what I have right now. Can I hand it in?" | Team edited the Work Organisation and AI disclosure sections |
 | 16/12/2026 | Hermes | **Alerting and demo mode:** `src/monitoring/alerts.py`, `src/monitoring/heartbeat.py`, `tests/test_alerts.py`; changes to `src/pipeline.py`, `src/settings.py`, `src/ingestion/tetrio_api.py`, `docs/monitoring.md`, `orchestration/crontab.txt` | Can you help me implement alerting? | None |
+| 16/12/2026 | Hermes | **Scalability analysis:** `docs/scalability.md`, `notebooks/scalability_benchmark.py` (benchmark and measurements on production logs and data) | "Ok can you help me do scalability?" | None |
 ## Responsibility
 
 All AI output was reviewed and run by the team. The team is responsible for the final content and can explain and defend every part of it.
