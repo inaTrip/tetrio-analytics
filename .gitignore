@@ -32,3 +32,4 @@ logs/
 notebooks/profile_output.txt
 data/warehouse/
 data/demo/
+data/dashboard/

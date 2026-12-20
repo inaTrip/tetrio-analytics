@@ -6,6 +6,7 @@ Run from the repository root:
     python -m src.pipeline --demo-pages 3     # live demo: fetch 3 pages only,
                                               # saved to data/demo/ (raw layer untouched)
     python -m src.pipeline --simulate-failure # test the alerting: fails on purpose
+    python -m src.pipeline --skip-publish     # do not update the dashboard Sheet
 """
 import argparse
 import logging
@@ -16,6 +17,7 @@ from src.ingestion import kaggle_loader, tetrio_api
 from src.load import warehouse
 from src.monitoring import alerts
 from src.monitoring.logger import get_logger
+from src.publish import sheets
 from src.transformation import integrate
 
 log = get_logger("main")
@@ -40,6 +42,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="demo only: fetch N pages into data/demo/ and stop")
     parser.add_argument("--simulate-failure", action="store_true",
                         help="fail on purpose to test the alerting")
+    parser.add_argument("--skip-publish", action="store_true",
+                        help="do not publish the dashboard aggregates to Google Sheets")
     args = parser.parse_args(argv)
 
     if args.demo_pages:
@@ -77,6 +81,21 @@ def main(argv: list[str] | None = None) -> int:
 
     duration = time.monotonic() - started
     log.info("Pipeline finished OK in %.0f s", duration)
+
+    # Publish the dashboard aggregates. Kept outside the main try: the warehouse
+    # is already correct, so a Google outage must not mark the run as failed.
+    if args.skip_publish:
+        log.info("--skip-publish: dashboard not updated")
+    else:
+        try:
+            sheets.run()
+        except Exception as exc:
+            log.exception("Dashboard publish failed")
+            alerts.send_alert(alerts.WARNING, "Dashboard not updated", [
+                f"{type(exc).__name__}: {exc}",
+                "The warehouse is up to date; the dashboard shows yesterday's data",
+                "Fix and run: python -m src.publish.sheets",
+            ])
 
     # Post-run checks (A3-A6). A bug here must not turn a good run into a failure.
     try:

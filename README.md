@@ -48,6 +48,7 @@ flowchart LR
 | Processing + quality | `src/transformation/transform.py`, `src/quality/checks.py` | – |
 | Integration | `src/transformation/integrate.py` | `data/curated/*.parquet` |
 | Load (star schema) | `src/load/warehouse.py`, `warehouse/*.sql` | `data/warehouse/tetrio.duckdb` |
+| Publish (dashboard) | `src/publish/sheets.py`, `warehouse/dashboard.sql` | Google Sheet → Looker Studio |
 | Logging | `src/monitoring/logger.py` | `logs/pipeline.log` |
 | Scheduling | `orchestration/crontab.txt` | – |
 
@@ -73,7 +74,11 @@ python -m src.pipeline                  # full run: fetches today's snapshot (~7
 python -m src.pipeline --skip-fetch     # rebuild from existing raw files (seconds)
 pytest                                  # unit tests
 python -m notebooks.explore_warehouse   # example analytical queries
+python -m src.publish.sheets --dry-run  # dashboard tables as CSV (data/dashboard/)
+python -m src.publish.sheets            # publish dashboard tables to Google Sheets
 ```
+
+The dashboard Sheet is optional: see [`docs/dashboard.md`](docs/dashboard.md) for the one-time setup.
 
 ## Documentation
 
@@ -82,5 +87,6 @@ python -m notebooks.explore_warehouse   # example analytical queries
 | [`docs/orchestration.md`](docs/orchestration.md) | Daily schedule, options compared, migration plan |
 | `docs/architecture.md` | Lifecycle mapping, architecture and cluster design |
 | `docs/monitoring.md` | Logging and alerting design |
+| [`docs/dashboard.md`](docs/dashboard.md) | Google Sheets publish step and Looker Studio setup |
 | [`docs/checkpoints/`](docs/checkpoints/) | Checkpoint status updates |
 | [`docs/ai_usage_disclosure.md`](docs/ai_usage_disclosure.md) | How AI was used to build this project |

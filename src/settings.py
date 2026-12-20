@@ -42,6 +42,19 @@ KAGGLE_FILE = "tl-data-09-2023.csv"
 # The file name only gives the month; the 1st is used as an approximation.
 KAGGLE_SNAPSHOT_DATE = "2023-09-01"
 
+# ---------- Dashboard publish (Google Sheets -> Looker Studio) ----------
+# The Sheet ID is the long code in the Sheet's URL:
+#   https://docs.google.com/spreadsheets/d/<DASHBOARD_SHEET_ID>/edit
+# If it is empty, the publish step is skipped (pipeline still runs).
+DASHBOARD_SHEET_ID = os.getenv("DASHBOARD_SHEET_ID", "").strip()
+# JSON key of the Google service account, pasted as ONE line in .env (a secret:
+# never committed). Same variable name as the GitHub Secret planned in
+# docs/orchestration.md, so the code is identical locally and in GitHub Actions.
+GOOGLE_APPLICATION_CREDENTIALS_JSON = os.getenv(
+    "GOOGLE_APPLICATION_CREDENTIALS_JSON", "").strip()
+DASHBOARD_DIR = DATA_DIR / "dashboard"    # dry-run CSV output (not committed)
+DASHBOARD_MIN_GROUP = 10                  # privacy: hide groups smaller than this
+
 # ---------- Alerting (docs/monitoring.md) ----------
 # The webhook URL is a secret: it is read from .env (ALERT_WEBHOOK_URL) by
 # src/monitoring/alerts.py, never written here.

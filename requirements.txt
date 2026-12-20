@@ -6,3 +6,4 @@ pyyaml
 pytest
 pyarrow
 duckdb
+gspread
