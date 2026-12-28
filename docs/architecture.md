@@ -67,9 +67,9 @@ flowchart LR
 | Scheduling | cron (interim) → GitHub Actions | See `docs/orchestration.md` |
 | Monitoring | Python logging to file | See `docs/monitoring.md` |
 
-### 2.1 Planned hybrid deployment (Azure for Students)
+### 2.1 Hybrid deployment (Azure for Students)
 
-The cloud path is planned, not deployed or tested yet. The local ETL still runs on one node and retains DuckDB for development and fallback. Raw data and derived files are persisted in private Azure Blob Storage containers; a scheduled run restores the required raw history before rebuilding the curated layer and uploading results. The same star schema is loaded into Azure SQL Database using a Python database driver. The cloud branch must pass the same staging-to-fact row-count check as the local loader.
+The optional Azure storage path is implemented and tested with fake cloud storage; live uploads and the first GitHub Actions run remain pending. A private Blob container preserves raw history and curated files, along with an interim copy of the DuckDB warehouse. The runner restores raw history, executes the existing pipeline and checks staged/fact row counts before publishing the outputs. Loading the star schema into Azure SQL Database using a Python database driver is still planned (#13). See [Azure setup](azure_storage.md).
 
 ```mermaid
 flowchart LR
@@ -79,13 +79,14 @@ flowchart LR
     B[(Azure Blob Storage<br/>raw history)] --> P
     P --> B
     P --> C[(Azure Blob Storage<br/>curated Parquet)]
-    P --> D[(DuckDB<br/>local development)]
-    C --> L[Python warehouse load]
-    L --> W[(Azure SQL Database<br/>four star-schema tables)]
+    P --> D[(DuckDB<br/>runner working file)]
+    D --> DB[(Private Blob<br/>DuckDB copy)]
+    C -. planned .-> L[Python warehouse load]
+    L -. planned .-> W[(Azure SQL Database<br/>four star-schema tables)]
     W --> Q[SQL queries / dashboard]
 ```
 
-The student subscription is intended to provide a cost-controlled proof of concept rather than an always-on production deployment. Use the standard Azure for Students offer, retain its spending limit, avoid upgrading to pay-as-you-go, and confirm the free Azure SQL Database option with automatic pausing at its monthly limit. Use a single supported EU region for storage and SQL where available, private containers, and minimum database and storage access. Choose the specific region after checking subscription availability, data residency and environmental evidence. No secrets, connection strings or access tokens belong in Git.
+The storage region is Poland Central: Spain Central was blocked by the student policy; no region-specific emissions claim has been verified. The student subscription is intended to provide a cost-controlled proof of concept rather than an always-on production deployment. Use the standard Azure for Students offer, retain its spending limit, avoid upgrading to pay-as-you-go, and confirm the free Azure SQL Database option with automatic pausing at its monthly limit. Use a single supported EU region for storage and SQL where available, private containers, and minimum database and storage access. Choose the specific region after checking subscription availability, data residency and environmental evidence. No secrets, connection strings or access tokens belong in Git.
 
 ### Current volumes (measured)
 
@@ -136,7 +137,7 @@ The dashboard can use a free Python/web solution or exported aggregates; Power B
 - [Azure SQL Database free tier](https://learn.microsoft.com/en-us/azure/azure-sql/database/free-tier): up to 100,000 vCore-seconds and 32 GB of database storage per month per eligible database; choose the option to pause when the free limit is reached. The smaller Students Starter offer does not support this database free tier.
 - [Azure Pricing Calculator](https://azure.microsoft.com/en-us/pricing/calculator/): use actual service prices, region, assumptions and dates for the production estimates in `docs/cloud_cost.md`.
 
-Azure subscription activation, regional availability and the live cloud run are still pending. The checkpoint reports document the earlier design as it stood when submitted.
+The student subscription and private storage container have been set up; the live cloud run, identity configuration for Actions, and SQL free-tier eligibility remain pending. The checkpoint reports document the earlier design as it stood when submitted.
 
 ## 5. Environmental impact
 

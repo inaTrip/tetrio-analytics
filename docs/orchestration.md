@@ -63,60 +63,27 @@ A scheduled GitHub Actions workflow will run the same command every day on GitHu
 
 **Key design constraint:** the GitHub Actions runner is **temporary**: its disk is deleted when the job ends. The pipeline must therefore read its previous state from, and write its results to, **persistent cloud storage** (planned: Azure Blob Storage for the raw and curated layers, Azure SQL Database as the cloud warehouse), using the local `data/` folder only as working space. Restore the complete required raw history before integration; simply uploading the latest snapshots would lose history on the next ephemeral runner.
 
-**Planned workflow** (not active yet; it will live in `.github/workflows/daily_pipeline.yml`):
+**Workflow:** [`.github/workflows/daily_pipeline.yml`](../.github/workflows/daily_pipeline.yml)
+is implemented with a manual dispatch and a daily UTC schedule. Scheduled
+execution is gated by `AZURE_PIPELINE_ENABLED=true`; it is not enabled by
+default. The job restores raw history, runs the same ETL locally on the
+temporary runner, and persists the raw/curated files and an interim DuckDB
+copy. It uses Python 3.12, unit tests, GitHub-hosted compute, and keyless
+[Azure login with OIDC](https://learn.microsoft.com/azure/developer/github/connect-from-azure-openid-connect).
+Run one manual cloud execution and verify it before switching off cron and
+enabling the schedule. Azure SQL is a separate pending migration.
 
-```yaml
-name: Daily pipeline
-
-on:
-  schedule:
-    - cron: "7 20 * * *"      # 20:07 UTC = 21:07 Madrid (winter time)
-  workflow_dispatch:           # also allows a manual run from the GitHub UI
-
-jobs:
-  run-pipeline:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write          # federated Azure login (OIDC)
-    timeout-minutes: 30        # a normal run takes ~7 min
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - run: pip install -r requirements.txt
-      - run: pytest            # do not run the pipeline if the code is broken
-      - uses: azure/login@v2
-        with:
-          client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-      - run: python -m src.pipeline
-        env:
-          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
-          TETRIO_USER_AGENT: ${{ vars.TETRIO_USER_AGENT }}
-          STORAGE_BACKEND: azure
-          AZURE_STORAGE_ACCOUNT_URL: ${{ vars.AZURE_STORAGE_ACCOUNT_URL }}
-          AZURE_STORAGE_CONTAINER: ${{ vars.AZURE_STORAGE_CONTAINER }}
-          AZURE_SQL_SERVER: ${{ vars.AZURE_SQL_SERVER }}
-          AZURE_SQL_DATABASE: ${{ vars.AZURE_SQL_DATABASE }}
-```
-
-Notes:
-
-- GitHub cron schedules are written in **UTC**: the hour must be adjusted when Spain changes between winter and summer time.
-- Use [Azure Login with OIDC](https://learn.microsoft.com/en-us/azure/developer/github/connect-from-azure-openid-connect) and a least-privilege federated Entra identity scoped to the trusted workflow, rather than a long-lived service-account key. Kaggle tokens and any necessary credentials belong in **GitHub Secrets**, not the repository. Do not grant the workflow subscription-wide Owner access.
-- The example is illustrative: the Azure loader, proposed environment variables, Python/ODBC dependencies, identity permissions and SQL network access must be implemented and tested before enabling the workflow. Confirm the student subscription allows the chosen identity and resources. Keep storage private and do not open database access to all IP addresses just to support CI.
-- Scheduled workflows can start several minutes late when GitHub is busy; this does not matter for one daily snapshot.
+See [Azure setup and migration](azure_storage.md) for the exact identity,
+secret and variable setup. The schedule is 20:07 UTC (21:07 Spanish winter
+time, 22:07 summer time); scheduled starts can be delayed by GitHub.
 
 **Migration steps:**
 
-1. Confirm Azure for Students access, keep the student spending limit, and create a resource group, private Blob Storage container and Azure SQL free-tier serverless database if eligible. Choose a supported EU region and configure least-privilege storage/database identities.
-2. Add configurable Azure storage and a cloud warehouse loader, preserving local DuckDB. Restore raw history before each ephemeral run and persist raw/curated output; check warehouse fact counts against staged rows.
-3. Configure the federated identity, minimal SQL network access and workflow secrets/variables. Verify the needed driver is available on the runner.
-4. Add the workflow file and trigger it once manually (`workflow_dispatch`).
-5. After a few successful daily runs, remove the cron job.
+1. Student subscription and private Blob account/container created. Retain the spending limit; configure the restricted Actions identity. Set up Azure SQL free tier later if eligible.
+2. Configurable Blob storage, historical restore, persisted DuckDB copy and automated tests are implemented. Seed trusted existing history once; Azure SQL loader still pending.
+3. Configure the federated identity and workflow secrets/variables (SQL network and driver setup only when #13 is implemented).
+4. Merge the workflow file, trigger it manually (`workflow_dispatch`), and verify real cloud output.
+5. After a successful manual run, stop cron and enable the schedule; verify the next three daily runs.
 
 ## 6. Failure handling and monitoring hooks
 

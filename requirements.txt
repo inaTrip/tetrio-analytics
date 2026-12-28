@@ -6,3 +6,5 @@ pyyaml
 pytest
 pyarrow
 duckdb
+azure-storage-blob
+azure-identity

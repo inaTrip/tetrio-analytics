@@ -104,13 +104,14 @@ def fetch_leaderboard(max_pages: int | None = None) -> list[dict]:
             break
         after = _next_cursor(entries[-1])
         if after is None:
-            log.warning("No pagination cursor on page %d, stopping early", page)
+            if max_pages is None:
+                raise RuntimeError(f"No pagination cursor on page {page}; full snapshot incomplete")
+            log.warning("No pagination cursor on page %d, stopping demo early", page)
             break
         time.sleep(settings.REQUEST_DELAY_S)      # respect the rate limit
     else:
         if max_pages is None:     # a demo stops early on purpose: no warning
-            log.warning("Stopped at MAX_PAGES=%d: leaderboard may be incomplete",
-                        settings.MAX_PAGES)
+            raise RuntimeError(f"Reached MAX_PAGES={settings.MAX_PAGES}; full snapshot incomplete")
 
     log.info("Fetched %d players in %d pages (%.0f s)",
              len(players), page, time.monotonic() - started)

@@ -1,0 +1,75 @@
+name: Daily TETR.IO pipeline (Azure)
+
+on:
+  workflow_dispatch:
+    inputs:
+      skip_fetch:
+        description: Rebuild from existing cloud snapshots without calling TETR.IO
+        type: boolean
+        default: false
+  schedule:
+    - cron: '7 20 * * *'  # 21:07 Spain winter / 22:07 summer
+
+# Keep scheduled runs disabled until the first manual cloud run works and the
+# team switches off the legacy cron collector.
+concurrency:
+  group: tetrio-daily-cloud
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  run-pipeline:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.AZURE_PIPELINE_ENABLED == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Run unit tests
+        run: python -m pytest
+        env:
+          STORAGE_BACKEND: local
+      - name: Verify storage settings
+        env:
+          ACCOUNT_URL: ${{ vars.AZURE_STORAGE_ACCOUNT_URL }}
+          CONTAINER: ${{ vars.AZURE_STORAGE_CONTAINER }}
+        run: |
+          test -n "$ACCOUNT_URL" && test -n "$CONTAINER" || {
+            echo "::error::Set AZURE_STORAGE_ACCOUNT_URL and AZURE_STORAGE_CONTAINER repository variables."
+            exit 1
+          }
+      - name: Sign in to Azure using OIDC
+        uses: azure/login@v2
+        env:
+          AZURE_CORE_OUTPUT: none
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          # Only Blob data-plane access is required, not subscription administration.
+          allow-no-subscriptions: true
+      - name: Restore, fetch, transform and publish
+        env:
+          STORAGE_BACKEND: azure
+          AZURE_STORAGE_ACCOUNT_URL: ${{ vars.AZURE_STORAGE_ACCOUNT_URL }}
+          AZURE_STORAGE_CONTAINER: ${{ vars.AZURE_STORAGE_CONTAINER }}
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+          TETRIO_USER_AGENT: ${{ vars.TETRIO_USER_AGENT || 'tetrio-analytics-usj (+https://github.com/inaTrip/tetrio-analytics)' }}
+          ALERT_WEBHOOK_URL: ${{ secrets.ALERT_WEBHOOK_URL }}
+          SKIP_FETCH: ${{ inputs.skip_fetch }}
+        run: |
+          if [ "$SKIP_FETCH" = "true" ]; then
+            python -m src.pipeline --skip-fetch
+          else
+            python -m src.pipeline
+          fi
