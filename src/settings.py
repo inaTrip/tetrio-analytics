@@ -26,6 +26,11 @@ WAREHOUSE_SQL_DIR = ROOT / "warehouse"          # schema.sql, load.sql, queries.
 DEMO_DIR = DATA_DIR / "demo"                    # live-demo fetches (never mixed with raw)
 LOG_DIR = ROOT / "logs"
 
+# ---------- Optional Azure Blob storage ----------
+STORAGE_BACKEND = os.getenv("STORAGE_BACKEND", "local").strip().lower()
+AZURE_STORAGE_ACCOUNT_URL = os.getenv("AZURE_STORAGE_ACCOUNT_URL", "").strip()
+AZURE_STORAGE_CONTAINER = os.getenv("AZURE_STORAGE_CONTAINER", "").strip()
+
 # ---------- D1: TETR.IO API ----------
 TETRIO_BASE_URL = "https://ch.tetr.io/api"
 TETRIO_USER_AGENT = os.getenv(

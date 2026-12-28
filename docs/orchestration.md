@@ -44,16 +44,16 @@ Configuration: [`orchestration/crontab.txt`](../orchestration/crontab.txt)
 
 ## 4. Options compared
 
-| Criterion | cron (local) | GitHub Actions (scheduled workflow) | Apache Airflow | Cloud Scheduler + Cloud Run job (GCP) |
+| Criterion | cron (local) | GitHub Actions (scheduled workflow) | Apache Airflow | Azure Container Apps scheduled job |
 |---|---|---|---|---|
 | Cost | Free | Free within the plan's included minutes (~7 min/day ≈ 210 min/month) | Server or managed service cost | Small; pay per execution |
 | Reliability | Low: needs the machine on | High: runs on GitHub's servers | High, if operated well | High |
 | Operational burden | Very low | Low: one YAML file in the repo | High: scheduler, workers, metadata DB | Medium: IAM, container image |
 | Dependency handling | None (one command) | Steps within a job | Full DAGs, retries per task | None (one job) |
-| Failure notification | None | Built-in e-mail on failure | Built-in | Via Cloud Monitoring |
-| Lock-in | None | GitHub | None (open source) | GCP |
+| Failure notification | None | Built-in e-mail on failure | Built-in | Via Azure Monitor |
+| Lock-in | None | GitHub | None (open source) | Azure |
 | Environmental footprint | Machine must be awake at run time | Runner exists only during the run | Always-on scheduler and workers | Scales to zero between runs |
-| Fit for this project | Interim | **Target** | Overkill for one daily job | Good alternative if fully on GCP |
+| Fit for this project | Interim | **Target** | Overkill for one daily job | Good alternative if fully on Azure |
 
 Service names, free quotas and limits may have changed; check the providers' current documentation before relying on them.
 
@@ -61,49 +61,29 @@ Service names, free quotas and limits may have changed; check the providers' cur
 
 A scheduled GitHub Actions workflow will run the same command every day on GitHub's servers, independently of any personal computer.
 
-**Key design constraint:** the GitHub Actions runner is **temporary**: its disk is deleted when the job ends. The pipeline must therefore read its previous state from, and write its results to, **persistent cloud storage** (planned: Google Cloud Storage for the raw and curated layers, BigQuery as the cloud warehouse), instead of the local `data/` folder.
+**Key design constraint:** the GitHub Actions runner is **temporary**: its disk is deleted when the job ends. The pipeline must therefore read its previous state from, and write its results to, **persistent cloud storage** (planned: Azure Blob Storage for the raw and curated layers, Azure SQL Database as the cloud warehouse), using the local `data/` folder only as working space. Restore the complete required raw history before integration; simply uploading the latest snapshots would lose history on the next ephemeral runner.
 
-**Planned workflow** (not active yet; it will live in `.github/workflows/daily_pipeline.yml`):
+**Workflow:** [`.github/workflows/daily_pipeline.yml`](../.github/workflows/daily_pipeline.yml)
+is implemented with a manual dispatch and a daily UTC schedule. Scheduled
+execution is gated by `AZURE_PIPELINE_ENABLED=true`; it is not enabled by
+default. The job restores raw history, runs the same ETL locally on the
+temporary runner, and persists the raw/curated files and an interim DuckDB
+copy. It uses Python 3.12, unit tests, GitHub-hosted compute, and keyless
+[Azure login with OIDC](https://learn.microsoft.com/azure/developer/github/connect-from-azure-openid-connect).
+Run one manual cloud execution and verify it before switching off cron and
+enabling the schedule. Azure SQL is a separate pending migration.
 
-```yaml
-name: Daily pipeline
-
-on:
-  schedule:
-    - cron: "7 20 * * *"      # 20:07 UTC = 21:07 Madrid (winter time)
-  workflow_dispatch:           # also allows a manual run from the GitHub UI
-
-jobs:
-  run-pipeline:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30        # a normal run takes ~7 min
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - run: pip install -r requirements.txt
-      - run: pytest            # do not run the pipeline if the code is broken
-      - run: python -m src.pipeline
-        env:
-          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
-          TETRIO_USER_AGENT: ${{ vars.TETRIO_USER_AGENT }}
-          GOOGLE_APPLICATION_CREDENTIALS_JSON: ${{ secrets.GCP_SA_KEY }}
-```
-
-Notes:
-
-- GitHub cron schedules are written in **UTC**: the hour must be adjusted when Spain changes between winter and summer time.
-- Secrets (Kaggle token, GCP service-account key) are stored as **GitHub Secrets**, never in the repository.
-- Scheduled workflows can start several minutes late when GitHub is busy; this does not matter for one daily snapshot.
+See [Azure setup and migration](azure_storage.md) for the exact identity,
+secret and variable setup. The schedule is 20:07 UTC (21:07 Spanish winter
+time, 22:07 summer time); scheduled starts can be delayed by GitHub.
 
 **Migration steps:**
 
-1. Create the GCP project, a Cloud Storage bucket and a BigQuery dataset; create a service account with minimum permissions.
-2. Change the storage functions (`src/settings.py`, `save_raw`, the curated writers and the warehouse loader) to read from and write to cloud storage.
-3. Add the secrets to the GitHub repository.
-4. Add the workflow file and trigger it once manually (`workflow_dispatch`).
-5. After a few successful daily runs, remove the cron job.
+1. Student subscription and private Blob account/container created. Retain the spending limit; configure the restricted Actions identity. Set up Azure SQL free tier later if eligible.
+2. Configurable Blob storage, historical restore, persisted DuckDB copy and automated tests are implemented. Seed trusted existing history once; Azure SQL loader still pending.
+3. Configure the federated identity and workflow secrets/variables (SQL network and driver setup only when #13 is implemented).
+4. Merge the workflow file, trigger it manually (`workflow_dispatch`), and verify real cloud output.
+5. After a successful manual run, stop cron and enable the schedule; verify the next three daily runs.
 
 ## 6. Failure handling and monitoring hooks
 

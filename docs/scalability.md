@@ -128,8 +128,8 @@ Estimates per scale, using the constants measured above. "History, 1 year" = 365
 
 - **Ingestion that can resume:** save progress (the last pagination cursor) so a failed run continues where it stopped instead of starting over; split the daily job into chunks with checkpoints.
 - **Ask the provider for a better access method:** a bulk export or a higher rate limit for this use case. At this scale, the source, not our code, is the bottleneck.
-- **Cloud data warehouse (BigQuery)** instead of a local DuckDB file: tables **partitioned by snapshot date** and **clustered by player ID**, so a dashboard query for one day or one player scans only a small part of the data.
-- **ELT instead of ETL:** load the raw files into the warehouse first and run the transformations in SQL inside the warehouse, where the processing is distributed automatically.
+- **Cloud analytical storage** instead of a local DuckDB file: Parquet in Azure Data Lake Storage, partitioned by snapshot date, with Azure Synapse serverless SQL for selective reads. A managed distributed engine becomes appropriate for heavier transformations.
+- **ELT instead of ETL:** land raw files in the cloud lake first and run transformations with a suitable distributed SQL or Spark engine.
 - **Replace pandas** for the daily processing with an engine that does not need all data in memory (DuckDB SQL or Polars), so memory stays bounded.
 
 ### ×1,000: a daily snapshot is no longer possible through the public API
@@ -146,7 +146,7 @@ Estimates per scale, using the constants measured above. "History, 1 year" = 365
   - receive **only the changes** (players who played or whose rating changed) instead of the full leaderboard every day, through a feed, webhook or change data capture agreed with the provider; or
   - lower the frequency for the full leaderboard (weekly) and capture changes daily.
   Our data shows only **26% of players play on a given day**, so a change feed of activity would be about a quarter of the volume; storing every changed rating would still be 62%.
-- **Distributed or serverless processing:** transformations in the cloud warehouse (SQL on BigQuery) or a distributed engine (Spark on a managed cluster), reading Parquet from Cloud Storage.
+- **Distributed or serverless processing:** SQL over Azure Synapse or a managed Spark cluster, reading partitioned Parquet from Azure Data Lake Storage.
 - **Storage tiers:** recent data in the warehouse, older raw files in cold or archive storage (see the retention policy in `docs/architecture.md`).
 - **Monitoring per chunk:** alerts on partial failures and on data freshness per partition, not only per run.
 
@@ -158,7 +158,7 @@ Estimates per scale, using the constants measured above. "History, 1 year" = 365
 
 **Solutions.**
 
-- **Streaming architecture:** events are published by the game servers to a message queue (e.g. Kafka or Pub/Sub) and processed continuously (e.g. Spark Structured Streaming or Dataflow) instead of daily batches.
+- **Streaming architecture:** events are published by the game servers to a message queue (e.g. Kafka or Azure Event Hubs) and processed continuously (e.g. Spark Structured Streaming or Azure Stream Analytics) instead of daily batches.
 - **Lakehouse storage:** columnar files (Parquet) in object storage with a table format that supports partitioning, schema changes and time travel; hot data in the warehouse, the rest in cold tiers.
 - **Aggregate early:** keep detailed events only for a short period and store daily aggregates per player for the long term. Most of our insights (playstyle by rank, progression) only need aggregates.
 - **Sampling** for exploratory analysis.
@@ -169,10 +169,10 @@ Estimates per scale, using the constants measured above. "History, 1 year" = 365
 | Component | ×1 (today) | ×10 | ×100 | ×1,000 | ×10⁶ |
 |---|---|---|---|---|---|
 | Ingestion | Paginated API, 1 req/s | Same, ~76 min | Resumable, chunked; ask provider for more | Change feed / bulk export | Event streaming |
-| Raw storage | Local JSON | Compressed, Cloud Storage | Cloud Storage + lifecycle rules | Hot / cold / archive tiers | Lakehouse, short retention of detail |
+| Raw storage | Local JSON / optional Azure Blob | Compressed, Azure Blob | Azure Data Lake + lifecycle rules | Hot / cold / archive tiers | Lakehouse, short retention of detail |
 | Processing | pandas, full refresh | pandas, **incremental** | DuckDB/Polars or SQL in warehouse (ELT) | Distributed (Spark) or serverless SQL | Stream processing |
-| Warehouse | DuckDB file | DuckDB (incremental) | BigQuery, partitioned + clustered | BigQuery | Warehouse for aggregates + lakehouse |
-| Orchestration | cron | GitHub Actions / cloud scheduler | Scheduler with retries and checkpoints | Workflow orchestrator (e.g. Airflow) | Continuous streaming jobs |
+| Warehouse | DuckDB file / planned Azure SQL | DuckDB (incremental) or Azure SQL | Synapse serverless over partitioned Parquet | Managed distributed SQL / Spark | Warehouse for aggregates + lakehouse |
+| Orchestration | cron / target GitHub Actions | GitHub Actions / cloud scheduler | Scheduler with retries and checkpoints | Workflow orchestrator (e.g. Airflow) | Continuous streaming jobs |
 | Monitoring | Run-level alerts + heartbeat | Same | Per-chunk progress, freshness | Per-partition freshness and volume | Lag and throughput of streams |
 
 ## 8. Environmental impact

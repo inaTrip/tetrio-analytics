@@ -12,11 +12,13 @@ import logging
 import sys
 import time
 
+from src import settings
 from src.ingestion import kaggle_loader, tetrio_api
 from src.load import warehouse
 from src.monitoring import alerts
 from src.monitoring.logger import get_logger
 from src.transformation import integrate
+from src.storage.azure_blob import AzureStorage
 
 log = get_logger("main")
 
@@ -40,7 +42,12 @@ def main(argv: list[str] | None = None) -> int:
                         help="demo only: fetch N pages into data/demo/ and stop")
     parser.add_argument("--simulate-failure", action="store_true",
                         help="fail on purpose to test the alerting")
+    parser.add_argument("--seed-local-history", action="store_true",
+                        help="import reviewed local-only raw files into Azure")
     args = parser.parse_args(argv)
+
+    if args.seed_local_history and (settings.STORAGE_BACKEND != "azure" or args.demo_pages):
+        parser.error("--seed-local-history requires a non-demo Azure run")
 
     if args.demo_pages:
         # Separate path: never touches the raw layer, the warehouse or alerts.
@@ -54,13 +61,26 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.simulate_failure:
             raise RuntimeError("Simulated failure (--simulate-failure) to test alerting")
-        kaggle_loader.run()                 # D2: one-off, skipped if present
+        if settings.STORAGE_BACKEND not in ("local", "azure"):
+            raise ValueError("STORAGE_BACKEND must be local or azure")
+        storage = (AzureStorage.from_settings()
+                   if settings.STORAGE_BACKEND == "azure" else None)
+        if storage:
+            storage.restore_raw(seed_local_history=args.seed_local_history)
+        baseline = kaggle_loader.run()      # D2: one-off, skipped if present
+        if storage:
+            storage.persist_baseline(baseline)
         if args.skip_fetch:
             log.info("--skip-fetch: using existing raw API snapshots")
         else:
-            tetrio_api.run()                # D1: today's snapshot
+            snapshot = tetrio_api.run()     # D1: today's snapshot
+            if storage:
+                storage.persist_snapshot(snapshot)
         integrate.run()                     # processing + integration
         warehouse.run()                     # load: star schema in DuckDB
+        if storage:
+            storage.publish_curated()       # only after local build succeeds
+            storage.publish_warehouse()     # private DuckDB copy for now
     except Exception as exc:
         # log.exception records the full traceback in logs/pipeline.log.
         duration = time.monotonic() - started
@@ -68,7 +88,7 @@ def main(argv: list[str] | None = None) -> int:
         # A1 (covers A2 "0 players" and A8 "integrity check"): critical alert.
         alerts.send_alert(alerts.CRITICAL, "Pipeline FAILED", [
             f"{type(exc).__name__}: {exc}",
-            f"Stopped after {duration:.0f} s; previous valid data is kept",
+            f"Stopped after {duration:.0f} s; check which stages completed",
             "Today's snapshot may be missing: fix and re-run today",
         ])
         return 1

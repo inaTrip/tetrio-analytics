@@ -5,7 +5,7 @@ warehouse/schema.sql using the SQL in warehouse/load.sql.
 
 DuckDB is used as a local, file-based analytical warehouse for development:
 no server, free, standard SQL, reads Parquet directly. The SQL is kept in
-separate files so it can be ported to a cloud warehouse (e.g. BigQuery) later.
+separate files so the model can also be loaded into Azure SQL Database later.
 """
 from pathlib import Path
 
